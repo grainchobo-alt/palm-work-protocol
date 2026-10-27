@@ -25,7 +25,7 @@
 2. 저장소 내려받기
    ```
    gh auth login
-   gh repo clone <계정>/<저장소> "업무 Protocol"
+   gh repo clone grainchobo-alt/palm-work-protocol "업무 Protocol"
    ```
 3. 전역 지침 복사: `global/CLAUDE.md` → `%USERPROFILE%\.claude\CLAUDE.md`
 4. 전역 설정 반영
