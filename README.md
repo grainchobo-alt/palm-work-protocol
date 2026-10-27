@@ -1,6 +1,6 @@
 # 업무 Protocol
 
-팜사업운영그룹 업무용 Claude Code 프로젝트. 지침·업무정의서·PRD와 업무별 Skill 3종을 담고 있음.
+팜사업운영그룹 업무용 Claude Code 프로젝트. 지침·업무정의서·PRD와 업무별 Skill 4종을 담고 있음. Skill 상세는 `docs/Skill목록.md` 참조.
 
 ## 구성
 
@@ -12,6 +12,8 @@
 | `.claude/skills/palm-dcf/` | 팜 농장 투자·인수 DCF: 방법론.md, 엑셀 양식 생성 스크립트 |
 | `.claude/skills/peer-analysis/` | 경쟁사 분석: 보고서 템플릿, 데이터 입력 양식 생성 스크립트 |
 | `.claude/skills/mmr-review/` | MMR 한국어 요약: 양식, DB·검색·리스크 판정 스크립트 |
+| `.claude/skills/ffb-seasonality/` | FFB 생산성 분석: 보고서 양식, 입력 양식·분석 스크립트 |
+| `docs/Skill목록.md` | Skill별 용도·명령·검증·한계 정리 |
 | `global/CLAUDE.md` | 전역 지침 사본 (모든 프로젝트 공통) |
 | `global/settings.portable.json` | 전역 설정 중 PC 간 이동 가능한 항목 |
 
