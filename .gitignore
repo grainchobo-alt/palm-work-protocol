@@ -1,0 +1,14 @@
+# 사내 자료 (MMR 원본·DB, 산출물)는 Git에 올리지 않음
+data/
+outputs/
+*.db
+
+# 개인 PC 설정
+.claude/settings.local.json
+
+__pycache__/
+*.pyc
+~$*
+
+# 플러그인 상태 파일
+.omc/

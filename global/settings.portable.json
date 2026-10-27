@@ -1,0 +1,24 @@
+{
+  "model": "sonnet",
+  "enabledPlugins": {
+    "oh-my-claudecode@omc": true,
+    "document-skills@anthropic-agent-skills": true
+  },
+  "extraKnownMarketplaces": {
+    "omc": {
+      "source": {
+        "source": "git",
+        "url": "https://github.com/Yeachan-Heo/oh-my-claudecode.git"
+      }
+    },
+    "anthropic-agent-skills": {
+      "source": {
+        "source": "github",
+        "repo": "anthropics/skills"
+      }
+    }
+  },
+  "autoMemoryEnabled": true,
+  "theme": "dark",
+  "cleanupPeriodDays": 365
+}
