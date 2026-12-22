@@ -3,6 +3,9 @@ data/
 outputs/
 *.db
 
+# 파이썬 가상환경
+.venv/
+
 # 개인 PC 설정
 .claude/settings.local.json
 
@@ -12,3 +15,6 @@ __pycache__/
 
 # 플러그인 상태 파일
 .omc/
+
+# 인수인계 현황(사내 수치 포함)은 data/outputs와 함께 사내 경로로 전달
+docs/인수인계_현황.md

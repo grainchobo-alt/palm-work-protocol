@@ -2,7 +2,9 @@
 
 - 위치: `.claude/skills/<Skill명>/`
 - 호출 방법: `/<Skill명>`으로 직접 호출하거나, 요청 내용이 Skill 설명과 맞으면 Claude가 자동 적용함.
-- 각 Skill은 독립적이며 서로 연결되지 않음.
+- 각 Skill은 독립적임. 단, mmr-review와 mmr-rag는 같은 DB(`data/mmr/mmr.db`)를 공유함.
+- 에이전트 정의: `.claude/agents/` (mmr-dept-summarizer, mmr-dept-tracker)
+- 파이썬: 프로젝트 `.venv` (`requirements.txt`)
 - 작성 기준은 `CLAUDE.md`와 `docs/업무정의서.md`를 공통으로 따름.
 
 ## 요약
@@ -11,7 +13,8 @@
 |---|---|---|---|
 | palm-dcf | 팜 농장 신규 투자·인수 DCF 검토, 엑셀 DCF 양식 생성 | "신규 농장 DCF 양식 만들어줘", `/palm-dcf` | 1.6.2 |
 | peer-analysis | 경쟁사(IDX 6개사) 생산성·재무 비교 보고서 | "2Q26 경쟁사 분석 작성", `/peer-analysis` | 1.5 |
-| mmr-review | 현지 MMR 한국어 요약, 과거 MMR 검색, 리스크 판정 | `/mmr-review 2026-08` | 1.1, 1.9 |
+| mmr-review | 현지 MMR 분과별 한글본·종합 Summary, 리스크 판정, 분과별 누적 관리 | `/mmr-review 2026-10` | 1.1, 1.9 |
+| mmr-rag | 과거 MMR 전체 의미 검색(한↔영·인니 교차), 검색 성능 평가 | "7월부터 FFA 문제 원문 찾아줘", `/mmr-rag` | 1.9 |
 | ffb-seasonality | FFB 계절지수·반기 비중·센서스 정확도·Rolling 전망 | "8월 기준 FFB 전망 갱신", `/ffb-seasonality` | 1.3 |
 
 ## 1. palm-dcf
@@ -42,14 +45,26 @@
 
 | 항목 | 내용 |
 |---|---|
-| 구성 | SKILL.md, 양식.md, scripts/mmr.py |
-| 명령 | `mmr.py ingest / docs / search / summary-add / summary-show / kpi-add / kpi-show / issue-add / risk` |
-| 절차 | 원본 등록 → 부서별 한국어 요약 → 과거 MMR 검색 → KPI·이슈 기록 → 리스크 판정 → 저장 |
+| 구성 | SKILL.md, 양식.md, scripts/mmr.py · depts.py · mmr_track.py · md2docx.py · pages.ps1 |
+| 명령 | `mmr.py ingest(--kind 원본/한글요약) / normalize / docs / search / summary-add / summary-show / kpi-add / kpi-show / issue-add / risk`, `mmr_track.py load / change-add / report / dept` |
+| 절차 | 원본 등록 → 분과별 한글본(에이전트 병렬) → KPI·이슈 등록 → 리스크 판정 → 종합 Summary → Word 변환 → 변경 로그·누적 리포트 → 검색 색인 갱신 |
 | 리스크 기준 | ① 당월 계획 대비 ±10%p ② 연 누계 계획 대비 ±10%p ③ 3개월 연속 전월 대비 악화 ④ 동일 이슈 2개월 이상 미해결 |
-| 데이터 | `data/mmr/raw/<YYYY-MM>/` 원본, `data/mmr/mmr.db` (Git 제외) |
-| 산출물 | `outputs/mmr/<YYYY-MM>/` |
-| 검증 | 7월 파일 6건 임시 등록·검색, 시험 KPI·이슈로 4개 기준 판정 확인 |
-| 한계 | 과거 MMR 미보유로 초기 몇 개월은 추세 비교 불가. PDF는 pypdf 설치 필요 |
+| 누적 관리 | 분과 × 월 × 지표: KPI 추이, 이슈 이력(첫 등장·연속 미해결), 변경 로그(신규·악화·개선·해결·지속·계획변경), 리스크 추이 → xlsx + 오프라인 HTML |
+| 데이터 | `data/mmr/raw/<YYYY-MM>/` 원본, `data/mmr/ko/<YYYY-MM>/` 한글 요약본, `data/mmr/mmr.db` (Git 제외) |
+| 산출물 | `outputs/mmr/<YYYY-MM>/`, `outputs/mmr/track/` |
+| 검증 | 2026-09 원본 11건 → 한글본 11건(7~12쪽)·종합 8쪽, KPI 276·이슈 164 등록, 리스크 주의 117건 판정. 5~9월 문서 113건 등록 |
+| 한계 | 암호화(민감도 레이블) Office 파일은 추출 불가. 8월 MCR·6월 R&D·Seed 원본 미수령 |
+
+## 3-1. mmr-rag
+
+| 항목 | 내용 |
+|---|---|
+| 구성 | SKILL.md, scripts/rag.py |
+| 명령 | `rag.py build / search / eval / stats` |
+| 방식 | 900자 청크(150자 겹침) + multilingual-e5-small 로컬 임베딩 + BM25(한글 2-gram) → RRF 결합. smart 모드: 월·분과 추론, 한→영·인니 용어 확장, 한글 이름 사전(aliases.json), 한글 요약 경유 범위 좁히기 |
+| 데이터 | `data/mmr/rag/` (Git 제외) |
+| 검증 | 평가 질문 60개 기준 smart Hit@5 65.0% · MRR 0.501(기준선 Hit@5 18.3%). 보고서: `outputs/mmr/rag/MMR_RAG_평가_2026-11-11.md` |
+| 한계 | 정답 쪽 텍스트에 이름이 없는 질문·표 속 수치 질문에 약함. 이름 사전의 한글 표기는 작성자 추정. 답변 생성 LLM은 Claude Code가 담당(로컬 LLM 미설치). 이미지로만 된 쪽은 색인되지 않음. 호출당 약 20초 |
 
 ## 4. ffb-seasonality
 

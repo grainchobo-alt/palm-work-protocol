@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>업무 Protocol 아키텍처</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2433;--sub:#5b6577;--line:#d9dee7;--acc:#e4572e;--ok:#16a34a;
+ --agent:#2563eb;--skill:#0d9488;--tool:#9333ea;--pkg:#ca8a04;--store:#64748b;--out:#e4572e;--ext:#0891b2;--human:#16a34a;--guide:#be185d;--llm:#7c3aed}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1318;--card:#171c24;--ink:#e6e9ee;--sub:#9aa4b2;--line:#2b333d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 "Malgun Gothic","Apple SD Gothic Neo","Segoe UI",sans-serif}
+.wrap{max-width:1280px;margin:0 auto;padding:18px 16px 48px}
+h1{font-size:21px;margin:0 0 4px}.sub{color:var(--sub);margin:0 0 12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:0 0 12px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}.stat b{display:block;font-size:20px}.stat span{color:var(--sub);font-size:12px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px;align-items:center}
+.tabs button,.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:6px 13px;border-radius:16px;cursor:pointer;font:inherit}
+.tabs button.on{border-color:var(--acc);color:var(--acc);font-weight:700}.chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.tabs .sp{flex:1}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;align-items:start}
+@media (max-width:1450px){.grid{grid-template-columns:1fr}.panel{position:sticky;bottom:8px;z-index:5;max-height:42vh;overflow:auto;box-shadow:0 -4px 18px rgba(0,0,0,.25)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
+svg{width:100%;height:auto;display:block}
+.lane{fill:var(--bg);stroke:var(--line);stroke-width:1}.lanelab{fill:var(--sub);font-size:12px;font-weight:700}
+.node{cursor:pointer}.node rect.b{fill:var(--card);stroke-width:2}.node .t{fill:var(--ink);font-size:12.5px;font-weight:700;pointer-events:none}
+.node .s{fill:var(--sub);font-size:10.5px;pointer-events:none}.node.sel rect.b{stroke-width:4}.node.dim{opacity:.28}.node.plan rect.b{stroke-dasharray:5 4}
+.node .nw{fill:var(--acc)}.node .nwt{fill:#fff;font-size:9px;font-weight:700;pointer-events:none}
+.edge{fill:none;stroke:var(--sub);stroke-width:1.4;opacity:.5}.edge.cond{stroke-dasharray:6 4}.edge.plan{stroke-dasharray:2 4;opacity:.7}
+.edge.hi{stroke:var(--acc);stroke-width:2.4;opacity:1}.edge.dim{opacity:.08}.elab{fill:var(--sub);font-size:10.5px}.elab.hi{fill:var(--acc);font-weight:700}
+#mk0 path{fill:var(--sub)}#mk1 path{fill:var(--acc)}
+.lg{display:flex;flex-wrap:wrap;gap:4px 12px;margin:8px 2px 0;color:var(--sub);font-size:12px}.lg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.panel h2{font-size:16px;margin:0 0 2px}.panel .kind{display:inline-block;font-size:11px;color:#fff;border-radius:9px;padding:0 8px;margin-bottom:6px}
+.panel ul{padding-left:18px;margin:6px 0}.panel .k{color:var(--sub);font-size:12px;margin-top:10px}.panel code{font-size:12px;word-break:break-all}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}.tbl th,.tbl td{border:1px solid var(--line);padding:6px 8px;vertical-align:top;text-align:left}.tbl th{background:var(--bg)}.tbl td.n{text-align:right;white-space:nowrap}
+.note{color:var(--sub);font-size:12.5px;margin:8px 2px 0}
+</style></head><body><div class="wrap">
+<h1>팜사업운영 업무 Protocol — 에이전트 · 서브에이전트 · 도구 · 루프 · 패키지 · 외부 데이터 아키텍처</h1>
+<p class="sub">2026-11-11 기준. 상자를 누르면 설명과 연결(입력 ← / 출력 →)이 보임. 실선 = 데이터·호출 흐름, 긴 점선 = 조건·반복 루프, 짧은 점선 = 예정. 빨간 NEW = 이번 작업에서 새로 만들거나 확장한 부분. 인터넷 없이 열림.</p>
+<div class="stats" id="stats"></div>
+<div class="tabs" id="tabs"></div>
+<div class="grid"><div class="card" id="viz"></div><div class="card panel" id="panel"></div></div>
+<p class="note" id="foot"></p>
+</div>
+<script>
+const KIND={agent:["에이전트","var(--agent)"],skill:["Skill","var(--skill)"],tool:["도구(스크립트)","var(--tool)"],pkg:["패키지·런타임","var(--pkg)"],store:["저장소","var(--store)"],out:["산출물","var(--out)"],ext:["외부 소스","var(--ext)"],human:["사람 확인","var(--human)"],guide:["지침","var(--guide)"],llm:["LLM","var(--llm)"],flow:["흐름 단계","var(--store)"]};
+const STATS=[["5~9월 MMR 문서","113건","원본 56 · 한글요약 57"],["검색 청크","16,763","900자 · 150자 겹침"],["KPI 등록","1,552건","5개월 누계"],["이슈 이력","781건","분과 × 월"],["변경 로그","569건","분과 × 월"],["서브에이전트","14개","완료 13 · 진행 1"],["RAG 평가","Hit@5 65%","60문항 · 기준선 18.3%"]];
+
+/* ---------- 탭 1: 전체 구조 ---------- */
+const LANES=[["입력 · 외부",20],["에이전트",150],["지침 · Skill",280],["도구 (스크립트)",410],["패키지 · 런타임",540],["저장소",670],["산출물",800]];
+const O=(id,lane,col,t,s,kind,det,o={})=>({id,lane,col,t,s,kind,det,new:!!o.new,plan:!!o.plan});
+const N1=[
+O("user",0,0,"사람 (사용자)","요청 · 승인","human",["요청과 승인 주체. 파일 작업 전 계획을 제시하고 승인을 받음(CLAUDE.md 4장).","쓰기·외부 접속·삭제는 승인 후에만 실행."]),
+O("pdf",0,1,"현지 MMR 원본 PDF","월 11~13건 · 영/인니어","ext",["5~9월 원본 56건. 9월은 11건, 총 628쪽.","분과 파일명이 월마다 다름(OMS·Estate, RnD·R&D 등) → depts.py가 표준 분과명으로 통일."]),
+O("ko",0,2,"기존 한글 요약본","docx · pdf · 57건","ext",["5~8월 AI 요약본과 9월 한글본.","3건은 민감도 레이블로 암호화되어 추출 불가(우회하지 않음, 해제본 필요)."]),
+O("hf",0,3,"Hugging Face","모델 1회 다운로드","ext",["multilingual-e5-small 가중치 약 470MB를 최초 1회 내려받아 로컬 캐시로 실행.","사내 자료는 전송하지 않음(모델 내려받기만 외부 접속)."],{new:true}),
+O("mkt",0,4,"시장 데이터 API","Yahoo · FRED · USDA · CFTC · EIA","ext",["Commodity 프로젝트의 배치 수집기가 수집(Yahoo, FRED, CFTC, World Bank, akshare, USDA, EIA, NOAA).","인터넷 접속은 수집기에서만. API 키는 .env 한 곳."]),
+O("cc",1,0,"Claude Code 메인","오케스트레이터","agent",["계획 제시·승인 → 서브에이전트 병렬 호출 → 결과 검증 → DB 적재 → 종합 Summary·아키텍처 작성.","서브에이전트 결과는 보고일 뿐이라 DB 적재 전에 구조·건수를 확인함."]),
+O("sum",1,1,"mmr-dept-summarizer ×7","9월 한글본","agent",["9월 원본 11건을 분과별로 읽고 summary.md · kpi.json · issues.json 작성.","정의: .claude/agents/mmr-dept-summarizer.md. 보고된 사용 토큰 합계 약 148만."],{new:true}),
+O("trk",1,2,"mmr-dept-tracker ×6","5~9월 정렬","agent",["5~9월 KPI·이슈를 같은 지표명·이슈 키로 정렬하고 changes.json · history.md 작성.","정의: .claude/agents/mmr-dept-tracker.md. 보고된 사용 토큰 합계 약 152만."],{new:true}),
+O("evl",1,3,"평가 질문 작성 ×1","RAG 평가 60문항","agent",["한국어 질문 60개와 정답 위치(원본 파일·쪽)를 원본 텍스트에서 직접 확인해 작성.","한도로 중단 후 재개(SendMessage)."],{new:true}),
+O("lg",1,4,"LangGraph 4계층","Commodity · 기존","agent",["분류 → 수치 → 전문가 의견 → 온톨로지 → 답변 → 숫자 검증. 고정 흐름이고 LLM은 문장 작성만 함.","별도 프로젝트 `Commodity FInancial Engineering/llm/graph.py`. 이번 작업에서 코드는 변경하지 않음."]),
+O("guide",2,0,"CLAUDE.md · 업무정의서","문체 · 기준 · 보안","guide",["문체(~임·~함), 결론→근거→리스크→제언, 작업 원칙, 업무 유형별 기준, 데이터·보안 원칙.","폴더 CLAUDE.md가 저장소 지침을 @import로 연결."]),
+O("s_review",2,1,"mmr-review","월간 루틴 + 누적 관리","skill",["월간 루틴 11단계, 리스크 4기준, 분과별 누적 관리를 정의.","이번에 한글본 · 종합 · 누적 관리 · 색인 갱신 단계로 확장."],{new:true}),
+O("s_rag",2,2,"mmr-rag","의미 검색 · 평가","skill",["과거 MMR 전체에서 교차 언어 검색, 출처 표기 답변 절차, 검색 평가 방법을 정의."],{new:true}),
+O("s_other",2,3,"기존 Skill 3종","palm-dcf · peer-analysis · ffb-seasonality","skill",["팜 농장 DCF, 경쟁사 분석, FFB 계절성. 서로 독립이며 이번 작업에서 변경하지 않음."]),
+O("t_mmr",3,0,"mmr.py + depts.py","DB · 검색 · 리스크","tool",["ingest(원본/한글요약), normalize, search(FTS5), kpi-add, issue-add, risk(4기준).","depts.py: 분과명 표준화 규칙(정규식 별칭)."],{new:true}),
+O("t_docx",3,1,"md2docx.py + pages.ps1","Word 변환 · 쪽수","tool",["제한 마크다운 → A4 Word(맑은 고딕 9.5pt, 표 머리 반복, 쪽 번호).","pages.ps1: Word COM으로 쪽수 계산·PDF 출력(목표 10쪽 내외)."],{new:true}),
+O("t_track",3,2,"mmr_track.py","누적 관리","tool",["load · change-add · report · dept.","분과 × 월 × 지표 추이, 이슈 이력(연속 미해결), 변경 로그를 xlsx + 오프라인 HTML로 출력."],{new:true}),
+O("t_rag",3,3,"rag.py","청킹 · 임베딩 · 검색 · 평가","tool",["build(증분) · search · eval · stats.","900자 청크 + e5 임베딩 + BM25 → RRF 결합."],{new:true}),
+O("t_mcp",3,4,"MCP 서버 commodity-lab","읽기 22 · 쓰기 2","tool",["stdio 전송(포트 없음). 모든 호출을 감사 로그에 기록.","쓰기: save_expert_view, refresh_data(confirm 후 외부 접속)."]),
+O("p_pdf",4,0,"pymupdf · pypdf","PDF 텍스트·이미지","pkg",["쪽별 텍스트 추출과 쪽 이미지 렌더링(차트·표 이미지 확인용)."]),
+O("p_sql",4,1,"sqlite3 (FTS5)","trigram 색인","pkg",["documents · chunks · kpi · issues · summaries · changes · history 테이블.","3글자 이상 검색어는 trigram 색인, 2글자 이하는 부분 일치."]),
+O("p_office",4,2,"python-docx · openpyxl","Word · Excel 쓰기","pkg",["Word 보고서와 누적 관리 엑셀(6개 시트)을 생성."]),
+O("p_word",4,3,"Microsoft Word (COM)","쪽수 계산","pkg",["PowerShell로 Word를 열어 쪽수를 계산하고 PDF로 내보냄. 렌더링 확인에 사용."]),
+O("p_ml",4,4,"torch(CPU) · transformers","e5-small 임베딩","pkg",["multilingual-e5-small(384차원)로 청크·질문을 로컬 임베딩. numpy 코사인 유사도."],{new:true}),
+O("p_ollama",4,5,"Ollama (로컬 LLM)","이 PC 미설치","llm",["Commodity LangGraph의 답변 생성용 로컬 LLM(127.0.0.1만 허용).","이 PC에서는 설치 확인되지 않음 → 답변 생성은 Claude Code가 담당하고 RAG 평가는 검색 단계까지만 수행."]),
+O("p_lg",4,6,"langgraph · mcp · arch …","Commodity 환경","pkg",["Commodity .venv: langgraph 1.2.19, mcp 2.3.0, arch, statsmodels, hmmlearn, scikit-learn, torch 등."]),
+O("d_raw",5,0,"data/mmr/raw · ko","원본 · 한글본","store",["월별 폴더 원본 PDF(raw)와 한글 요약본(ko). Git 제외(사내 자료)."]),
+O("d_db",5,1,"data/mmr/mmr.db","SQLite","store",["문서 113건, 청크 3,829개, KPI 1,552, 이슈 781, 변경 569, 분과 이력 12, 요약."],{new:true}),
+O("d_rag",5,2,"data/mmr/rag/","벡터 · 청크 · 캐시","store",["emb.npy, chunks.jsonl, cache.npz(본문 해시별 임베딩, 증분 갱신), meta.json."],{new:true}),
+O("d_out",5,3,"outputs/mmr/","Word · 리포트","store",["월별 한글본·종합 Summary, track/ 누적 관리, rag/ 평가 보고서."]),
+O("d_com",5,4,"Commodity data/*.parquet","시세 · 보고서","store",["배치 수집 결과. 도구는 이 로컬 파일만 읽음."]),
+O("o_word",6,0,"Word 한글본 12건","분과 11 + 종합","out",["분과별 7~12쪽, 종합 8쪽. MMR 9월 폴더 아래 한글본/에도 복사."]),
+O("o_track",6,1,"누적 관리 xlsx · HTML","분과 × 월","out",["Index, 분과요약, KPI추이, 이슈이력, 변경로그, 리스크추이 + 분과별 대시보드."],{new:true}),
+O("o_eval",6,2,"RAG 평가 보고서","Hit@k · MRR · nDCG","out",["방식별(bm25·dense·hybrid) 검색 성능과 놓친 질문 목록. smart Hit@5 65.0% · MRR 0.501 (기준선 Hit@5 18.3%)"],{new:true}),
+O("o_ans",6,3,"출처 달린 답변","[월 | 파일 | 쪽]","out",["검색 결과 청크를 근거로 답하고 모든 사실에 출처를 붙임. 근거가 없으면 확인 안 됨."],{new:true}),
+O("o_arch",6,4,"이 아키텍처 HTML","docs/MMR_Architecture.html","out",["구조 변경 시 갱신."],{new:true})
+];
+const E1=[["user","cc"],["pdf","d_raw"],["ko","d_raw"],["hf","p_ml","1회"],["mkt","d_com","수집기"],["cc","sum"],["cc","trk"],["cc","evl"],["cc","s_review"],["cc","s_rag"],["cc","guide"],
+["s_review","sum"],["s_review","trk"],["d_raw","sum"],["d_raw","trk"],["d_raw","evl"],["d_db","trk","ref KPI"],["cc","t_mmr"],["t_mmr","p_pdf"],["t_mmr","p_sql"],["t_mmr","d_db"],["d_raw","t_mmr","ingest"],
+["sum","t_docx","md"],["t_docx","p_office"],["t_docx","p_word"],["t_docx","o_word"],["trk","t_track","load"],["t_track","d_db"],["t_track","p_office"],["t_track","o_track"],
+["s_rag","t_rag"],["d_db","t_rag","청크"],["t_rag","p_ml"],["t_rag","d_rag"],["t_rag","o_eval"],["evl","o_eval","eval.jsonl"],["t_rag","o_ans"],
+["lg","t_mcp"],["t_mcp","d_com"],["lg","p_ollama"],["lg","p_lg"],["t_mcp","p_lg"],["t_mcp","t_rag","mmr_search 예정","plan"],["cc","o_arch"]];
+const LC=[{gap:200,w:182},{gap:200,w:182},{gap:200,w:182},{gap:200,w:182},{gap:156,w:148},{gap:200,w:182},{gap:200,w:182}];
+N1.forEach(n=>{const c=LC[n.lane];n.x=130+n.col*c.gap;n.y=LANES[n.lane][1]+22;n.w=c.w;n.h=58});
+
+/* ---------- 탭 2: 월간 루틴 ---------- */
+const S=(id,x,y,t,s,det,o={})=>({id,x,y,w:250,h:84,t,s,kind:"flow",det,new:!!o.new,plan:false});
+const N2=[
+S("m1",40,30,"1. 원본 복사","data/mmr/raw/<월>/",["현지 수령 PDF를 월별 폴더에 복사. 없으면 사용자에게 위치를 요청."]),
+S("m2",330,30,"2. DB 등록","mmr.py ingest --kind 원본",["텍스트 추출·청크 저장. 분과명은 depts.py로 표준화. 같은 파일(해시)은 중복 등록하지 않음."]),
+S("m3",620,30,"3. 원본 준비","pymupdf 텍스트·쪽 이미지",["파일별 text.txt와 쪽 이미지를 만들고, 텍스트가 거의 없는 쪽(차트·표 이미지) 목록을 작성."]),
+S("m4",910,30,"4. 분과별 한글본 (병렬)","mmr-dept-summarizer",["큰 파일은 단독, 작은 파일은 2~4건 묶음으로 서브에이전트에 배정.","산출: summary.md, kpi.json, issues.json. 전월 지표명·이슈 키에 맞춤."],{new:true}),
+S("m8",40,190,"8. Word 변환 · 쪽수","md2docx.py · pages.ps1",["A4 Word로 변환하고 Word COM으로 쪽수 확인. 목표 10쪽 내외.","쪽수 초과나 서식 불량이면 7단계로 돌아가 재작성·서식 조정."],{new:true}),
+S("m7",330,190,"7. 종합 Summary","분과 요약 + 부서 간 수치 대조",["요약 → 의사결정 필요 사항 → 분과별 → 주제별 → 리스크 → 수치 대조 → 종합. 부서 간 같은 지표의 불일치를 표기."]),
+S("m6",620,190,"6. 리스크 판정","mmr.py risk",["기준 ① 당월 ±10%p ② 누계 ±10%p ③ 3개월 연속 악화 ④ 2개월 이상 미해결. ③④는 월간 지표명·이슈 키가 쌓여야 판정됨."]),
+S("m5",910,190,"5. KPI · 이슈 등록","kpi-add · issue-add",["entity에 [표준 분과명] 접두어. 지표명·이슈 키가 전월과 다르면 4단계에서 재추출."]),
+S("m9",40,350,"9. 저장 · 누적","outputs · ko · summary-add",["Word·md 저장, 한글본을 한글요약으로 재등록(검색 대상 확대), 분과·전사 요약을 DB에 저장."]),
+S("m10",330,350,"10. 변경 로그 · 누적 리포트","change-add · mmr_track report",["전월 대비 변경을 changes.json으로 등록하고 xlsx·HTML 누적 리포트 갱신."],{new:true}),
+S("m11",620,350,"11. 검색 색인 · 평가","rag.py build / eval",["신규 청크만 임베딩(증분). 그 달 평가 질문 5~10개 추가 후 eval로 성능 추적."],{new:true}),
+S("mn",910,350,"다음 달 1단계로","월간 반복",["매월 새 달만 처리하면 되고, 정렬(tracker) 단계는 첫 일괄 적재 때만 큰 비용이 듦."])];
+const E2=[["m1","m2"],["m2","m3"],["m3","m4"],["m4","m5"],["m5","m6"],["m6","m7"],["m7","m8"],["m8","m9"],["m9","m10"],["m10","m11"],["m11","mn"],
+["m5","m4","이름·키 불일치 시 재추출","cond",-46],["m8","m7","쪽수 초과 시 재작성","cond",34],["mn","m1","루프","cond",0]];
+
+/* ---------- 탭 3: RAG ---------- */
+const RX=[20,215,410,605,800,995];
+const R=(id,col,y,t,s,det,o={})=>({id,x:RX[col],y,w:170,h:64,t,s,kind:o.kind||"tool",det,new:true,plan:false});
+const N3=[
+R("i1",0,30,"mmr.db 청크","원본·한글요약 3,829",["청크 원천. documents(월·분과·종류·파일)와 chunks(쪽·문단 단위 텍스트)."],{kind:"store"}),
+R("i2",1,30,"청킹","900자 · 150자 겹침",["줄 경계로 900자 이하, 직전 청크 끝 150자 겹침. 40자 미만 제거(표지·간지).","청크마다 [월 | 분과 | 종류 | 파일 | 쪽] 메타데이터 보관. 결과 16,763개."]),
+R("i3",2,30,"임베딩","e5-small · passage:",["청크 앞에 출처 머리글을 붙여 임베딩. 접두어 passage:. 384차원, L2 정규화.","본문 해시 캐시로 신규·변경 청크만 계산(증분). 전체 계산 약 24분(CPU)."],{kind:"pkg"}),
+R("i4",3,30,"벡터 저장","emb.npy · chunks.jsonl",["emb.npy(행렬), chunks.jsonl(본문·메타), cache.npz(해시→벡터), meta.json."],{kind:"store"}),
+R("i5",4,30,"BM25 색인 · 어휘집","한글 2-gram + 단어",["메모리에서 구성. 한글은 글자 2-gram, 영문·숫자는 단어 토큰. k1=1.4, b=0.75.","한글 요약 청크의 '한글(English)' 병기에서 한→영 용어집을 자동 추출(262항목)하고 핵심 용어 사전, 한글 이름 사전(aliases.json 96항목: 법인·농장·공장·지역)과 합침."]),
+R("q1",0,250,"질문 + 필터","한국어 질문",["선택 필터: --month, --dept, --kind. 필터를 직접 주면 해당 범위 hybrid로 동작."],{kind:"human"}),
+R("qa",1,250,"질의 이해","월·분과 추론 · 용어 확장",["월 추론: '9월' → 2026-09(여러 달 가능) → 월 필터. '최근·이번 달·현재'는 최신 월로 해석. 추론 정확도 40/45.","분과 추론: 키워드 규칙 → 순위 가산(필터 아님). 정확도 37/43.","용어 확장: 한글 용어 뒤에 영어·인니어 용어를 덧붙임(예: 착유율 → OER, oil extraction rate)."]),
+R("q2",2,170,"Dense 검색","확장 질의 · query: · 코사인",["확장한 질문을 e5로 임베딩(접두어 query:)해 청크와 코사인 유사도. 상위 200 후보. 한↔영·인니 교차 검색에 강함."],{kind:"pkg"}),
+R("q3",2,250,"BM25 검색","키워드 일치 · 가중 0.3",["고유명사·수치·약어(FFA, OER, UAI 등)에 강하나 표 형태 PDF 텍스트에서 잡음이 커 가중을 0.3으로 낮춤."]),
+R("qr",2,330,"범위 좁히기","한글 요약 경유",["확장 질문으로 한글 요약 청크 상위 6개를 찾아 가장 많이 나온 (월, 분과) 3쌍을 범위로 정함.","그 범위의 원본 청크 순위를 추가해 월·분과 단서가 없는 질문도 근거 쪽을 찾게 함."]),
+R("q4",3,250,"가중 RRF 결합","k=60 · 5~6개 순위 목록",["Reciprocal Rank Fusion. 목록: 전체(Dense 1.0, BM25 0.3) · 분과 가산(1.0, 1.0) · 범위(1.0, 0.3)."]),
+R("q5",4,250,"상위 청크 + 출처","[월 | 파일 | 쪽] + 요약 2",["원본 청크(쪽 근거)와 한글 요약 청크 2개를 함께 반환. 이 결과가 답변의 유일한 근거."],{kind:"out"}),
+R("q6",5,250,"Claude 답변","근거 부족 시 재검색 ≤ 3",["수치·사실마다 출처 표기. 검색 결과에 없으면 확인 안 됨. 원본과 요약본이 다르면 원본 우선.","로컬 LLM(Ollama)은 미설치라 이 단계는 Claude Code가 수행."],{kind:"agent"}),
+R("e1",0,470,"평가 세트","eval.jsonl 60문항",["월(5~9) · 분과(12) · 유형(수치·이슈·원인·정의·비교) 분산. 질문마다 정답 (파일, 쪽)을 원본 텍스트에서 확인.","월·분과 단서가 없는 질문 15개 포함. 정답 위치 오류 0건."],{kind:"store"}),
+R("e2",1,470,"rag.py eval","방식 5종 비교",["bm25 / dense / hybrid / hybrid·원본만 / smart를 같은 질문으로 실행."]),
+R("e3",2,470,"지표","Hit@k · MRR · nDCG · Recall",["정답 쪽 기준 엄격 판정. 유형·월·단서 유무별 분해, 5위 밖 질문 목록.","smart: Hit@1 38.3% · Hit@5 65.0% · MRR 0.501 (기준선 Hit@5 18.3%)."],{kind:"out"}),
+R("e4",3,470,"평가 보고서","outputs/mmr/rag/*.md",["MMR_RAG_평가_2026-11-11.md: 방식별 비교, 개선 단계별 효과, 실패 원인, 한계, 제안."],{kind:"out"}),
+R("e5",4,470,"개선 루프","용어 · 모델 · 가중 조정",["이번 루프(Hit@5)에서 월 추론 +15%p, 분과 가산 +15%p, 어휘집 정리 +10%p, 범위 좁히기·BM25 가중 +약 2~3%p, 이름 사전 +3%p, '최근' 규칙 +2%p가 효과를 냄.","남은 약점: 정답 쪽 텍스트에 이름이 없는 경우, 표 속 수치. 다음 월 질문을 검증 세트로 분리해 낙관 편향을 점검."],{kind:"agent"})];
+const E3=[["i1","i2"],["i2","i3"],["i3","i4"],["i2","i5"],["q1","qa"],["qa","q2"],["qa","q3"],["qa","qr"],["i4","q2","벡터"],["i5","q3","색인"],["q2","q4"],["q3","q4"],["qr","q4","범위"],["q4","q5"],["q5","q6"],["q6","q2","재검색","cond",70],["e1","e2"],["e2","e3"],["e3","e4"],["e4","e5"],["e5","i2","재색인","cond",-50],["e2","q4","smart","cond",0]];
+
+/* ---------- 탭 5: 기존 LangGraph ---------- */
+const L=(id,x,y,t,s,det,kind,o={})=>({id,x,y,w:o.w||200,h:o.h||54,t,s,kind:kind||"flow",det,new:!!o.new,plan:!!o.plan});
+const N5=[
+L("g0",520,14,"START","",["질문 입력."],"flow",{w:160,h:36}),
+L("classify",480,80,"classify","질문 유형 · 품목 · 인자",["키워드 규칙으로 유형(조회·판단·설명·방향·의견 기록·자료 갱신)과 품목·기간·신뢰수준·금액 추출. LLM 없음."]),
+L("numeric",480,180,"numeric ①수치","도구 호출 → 사실 목록",["유형별 도구를 호출해 숫자·기준일·방법이 든 사실 목록을 만듦. LLM 없음."]),
+L("expert",480,270,"expert ②전문가 의견","신뢰도 가중 방향",["저장된 의견을 '미검증 참고'로 추가(판단·방향·설명 질문)."]),
+L("ontology",480,360,"ontology ③온톨로지","원인별 기여 · 연결",["설명 질문에 최근 기간 원인별 기여와 유의 연결을 추가."]),
+L("compose",480,450,"compose ④답변","LLM이 문장으로 엮음",["사실 목록 안의 숫자만 사용해 답변 작성(로컬 Ollama)."],"llm"),
+L("verify",480,540,"verify 숫자 검증","답변 숫자 ↔ 사실 목록",["맞지 않으면 compose로 되돌려 다시 쓰게 함(최대 2회). 계속 틀리면 fallback."],"flow"),
+L("finish",380,640,"finish","출처·기준일 포함 답변",["검증을 통과한 답변 + 출처·기준일."],"out",{w:170}),
+L("fallback",600,640,"fallback","사실 목록 그대로",["검증 실패 시 LLM 문장 없이 사실 목록만 제시."],"out",{w:170}),
+L("g1",520,730,"END","",["종료."],"flow",{w:160,h:36}),
+L("extract_view",40,180,"extract_view","문장 → 의견 JSON",["의견 기록 요청에서 방향(−1~+1)·신뢰도·근거를 추출(LLM)."],"llm",{w:190}),
+L("approve_view",40,270,"approve_view","사람 확인 (interrupt)",["사람이 승인해야 저장 단계로 진행."],"human",{w:190}),
+L("save_view",40,360,"save_view","의견 1건 추가",["save_expert_view(쓰기)로 data/expert/views.csv에 추가."],"tool",{w:190}),
+L("check_data",900,180,"check_data","자료 기준일 점검",["data_status로 자료원별 마지막 날짜·갱신 필요 여부 확인(인터넷 없음)."],"tool",{w:190}),
+L("approve_refresh",900,270,"approve_refresh","사람 확인 (interrupt)",["갱신 계획(단계·접속 사이트·예상 시간)을 보여주고 승인받음."],"human",{w:190}),
+L("run_refresh",900,360,"run_refresh","수집기 실행 (외부 접속)",["confirm=True일 때만 collect.py · reports.py 실행. 이때만 외부 사이트에 접속."],"ext",{w:190}),
+L("t_tools",900,480,"도구층 llm/tools.py","① 수치 · ② 의견 · ③ 온톨로지",["도구 24개(읽기 22 + 쓰기 2). 숫자는 여기서만 만들고 모든 결과에 asof · method · source를 붙임.","대시보드 대조 15개는 tests/test_llm_parity.py로 검증."],"tool",{w:230}),
+L("t_mcp",900,570,"MCP 서버","stdio · 호출 로그",["도구를 MCP로 노출. Claude Desktop 등 다른 클라이언트도 사용 가능(사내 정보가 없을 때만)."],"tool",{w:230}),
+L("src",900,660,"배치 수집기 → 외부 API","Yahoo · FRED · USDA · CFTC · EIA · NOAA",["인터넷은 수집기에서만. 결과는 data/*.parquet 로컬 저장."],"ext",{w:230}),
+L("llm",40,470,"Ollama 로컬 LLM","127.0.0.1 전용",["127.0.0.1이 아니면 거부. LangSmith 추적 끔. 소형 모델(4B)에 맞춰 결과는 표 30행·소수 3자리로 제한."],"llm",{w:190}),
+L("plan",900,750,"mmr_search 도구 (예정)","MMR RAG 연결",["MMR 검색(rag.py)을 이 MCP 도구층에 추가하면 LangGraph가 시황 수치와 MMR 현장 근거를 함께 인용할 수 있음.","기존 코드 미변경 방침에 따라 현재는 구조도에만 표시."],"tool",{w:230,plan:true,new:true})];
+const E5=[["g0","classify"],["classify","numeric"],["classify","extract_view","의견 기록","cond"],["classify","check_data","자료 갱신","cond"],["numeric","expert"],["expert","ontology"],["ontology","compose"],["compose","verify"],["verify","compose","재작성 ≤2","cond",-130],["verify","finish","통과","cond"],["verify","fallback","실패","cond"],["finish","g1"],["fallback","g1"],
+["extract_view","approve_view"],["approve_view","save_view"],["save_view","g1"],["check_data","approve_refresh"],["approve_refresh","run_refresh"],["run_refresh","src"],["run_refresh","g1"],
+["numeric","t_tools"],["expert","t_tools"],["ontology","t_tools"],["t_tools","t_mcp"],["compose","llm"],["extract_view","llm"],["src","t_tools","parquet"],["plan","t_tools","예정","plan"]];
+
+/* ---------- 탭 4: 서브에이전트 표 ---------- */
+const SUB=[
+["① 9월 한글본","Operational Estate (118p)","mmr-dept-summarizer","167,845","완료"],
+["① 9월 한글본","Seed Commercial (102p)","〃","138,456","완료"],
+["① 9월 한글본","A&CI (78p)","〃","211,655","완료"],
+["① 9월 한글본","MCR (60p)","〃","260,968","완료"],
+["① 9월 한글본","R&D (94p)","〃","198,460","완료"],
+["① 9월 한글본","Commercial (39p) + CA·Legal·Plasma (89p)","〃","228,254","완료"],
+["① 9월 한글본","IA (20p) + Engineering (7p) + Procurement (12p) + Sustainability (9p)","〃","274,962","완료"],
+["② 5~9월 정렬","Operational Estate + HR","mmr-dept-tracker","208,321","완료"],
+["② 5~9월 정렬","MCR + Engineering","〃","267,871","완료"],
+["② 5~9월 정렬","Commercial + Procurement","〃","213,974","완료"],
+["② 5~9월 정렬","A&CI + IA","〃","299,670","완료"],
+["② 5~9월 정렬","R&D + Seed Commercial","〃","242,048","완료"],
+["② 5~9월 정렬","CA·Legal·Plasma + Sustainability","〃","283,717","완료"],
+["③ RAG 평가","평가 질문 60개 + 정답 위치","general-purpose","226,717","완료"]];
+
+const TABS=[["overview","전체 구조"],["monthly","월간 루틴 · 루프"],["rag","RAG 파이프라인"],["agents","서브에이전트"],["lg","기존 LangGraph"]];
+let tab="overview",sel=null,onlyNew=false;
+const NS="http://www.w3.org/2000/svg";
+const $=id=>document.getElementById(id);
+function esc(s){return String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
+function cfg(){return {overview:[N1,E1,1240,[...LANES]],monthly:[N2,E2,1210,null],rag:[N3,E3,1180,null],lg:[N5,E5,1180,null]}[tab]}
+function pathOf(A,B,bend=0){
+ let d,mx,my;
+ if(B.y>A.y+A.h-2){const x1=A.x+A.w/2,y1=A.y+A.h,x2=B.x+B.w/2,y2=B.y,dy=Math.max(30,(y2-y1)/2);d=`M${x1},${y1} C${x1+bend},${y1+dy} ${x2+bend},${y2-dy} ${x2},${y2}`;mx=(x1+x2)/2+bend*.75;my=(y1+y2)/2}
+ else if(B.y+B.h<A.y+2){const x1=A.x+A.w/2,y1=A.y,x2=B.x+B.w/2,y2=B.y+B.h,dy=Math.max(30,(y1-y2)/2);d=`M${x1},${y1} C${x1+bend},${y1-dy} ${x2+bend},${y2+dy} ${x2},${y2}`;mx=(x1+x2)/2+bend*.75;my=(y1+y2)/2}
+ else{const right=B.x>A.x,x1=right?A.x+A.w:A.x,x2=right?B.x:B.x+B.w,y1=A.y+A.h/2,y2=B.y+B.h/2;
+  if(bend){d=`M${x1},${y1} Q${(x1+x2)/2},${y1+bend*1.6} ${x2},${y2}`;mx=(x1+x2)/2;my=y1+bend*.8+4}else{d=`M${x1},${y1} L${x2},${y2}`;mx=(x1+x2)/2;my=y1-6}}
+ return [d,mx,my]}
+function draw(){
+ $("foot").textContent={overview:"계층: 입력 → 에이전트 → 지침·Skill → 도구 → 패키지 → 저장소 → 산출물. Commodity 쪽(LangGraph·MCP·Ollama·시장 데이터)은 기존 구성이며 이번 작업에서 코드를 변경하지 않음.",monthly:"매월 반복. 사람은 1단계(원본 수령)와 승인에만 관여하고 나머지는 Claude Code가 서브에이전트·스크립트로 수행.",rag:"모든 단계가 PC 안에서 실행됨(모델 다운로드 1회만 외부 접속). 평가 질문의 정답은 원본 텍스트에서 쪽 단위로 확인.",agents:"사용 토큰은 각 서브에이전트가 완료 보고에 남긴 값. 메인 세션 사용량은 포함하지 않음.",lg:"기존 Commodity 프로젝트의 흐름을 구조도로 옮긴 것. 노란 점선 상자 = 예정(코드 미반영)."}[tab];
+ $("stats").innerHTML=STATS.map(s=>`<div class="stat"><b>${esc(s[1])}</b>${esc(s[0])}<br><span>${esc(s[2])}</span></div>`).join("");
+ $("tabs").innerHTML=TABS.map(t=>`<button class="${t[0]===tab?"on":""}" onclick="tab='${t[0]}';sel=null;draw()">${t[1]}</button>`).join("")+`<span class="sp"></span><span class="chip ${onlyNew?"on":""}" onclick="onlyNew=!onlyNew;draw()">신규·확장만 강조</span>`;
+ if(tab==="agents"){drawAgents();return}
+ const [nodes,edges,W,lanes]=cfg(),byId=Object.fromEntries(nodes.map(n=>[n.id,n]));
+ const H=Math.max(...nodes.map(n=>n.y+n.h))+(lanes?30:28);
+ let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${TABS.find(t=>t[0]===tab)[1]}"><defs>
+ <marker id="mk0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z"/></marker>
+ <marker id="mk1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z"/></marker></defs>`;
+ if(lanes)lanes.forEach(l=>{s+=`<rect class="lane" x="6" y="${l[1]}" width="${W-12}" height="100" rx="10"/><text class="lanelab" x="16" y="${l[1]+54}">${esc(l[0])}</text>`});
+ const rel=new Set();if(sel)edges.forEach(e=>{if(e[0]===sel||e[1]===sel){rel.add(e[0]);rel.add(e[1])}});
+ edges.forEach(e=>{const A=byId[e[0]],B=byId[e[1]];if(!A||!B)return;const [d,mx,my]=pathOf(A,B,e[4]||0);
+  const hi=sel&&(e[0]===sel||e[1]===sel),dim=sel&&!hi;
+  s+=`<path class="edge ${e[3]||""} ${hi?"hi":""} ${dim?"dim":""}" d="${d}" marker-end="url(#${hi?"mk1":"mk0"})"/>`;
+  if(e[2])s+=`<text class="elab ${hi?"hi":""}" x="${mx}" y="${my}" text-anchor="middle" ${dim?'opacity=".15"':""}>${esc(e[2])}</text>`});
+ nodes.forEach(n=>{const k=KIND[n.kind],dim=(sel&&!rel.has(n.id)&&n.id!==sel)||(onlyNew&&!n.new);
+  s+=`<g class="node ${n.id===sel?"sel":""} ${dim?"dim":""} ${n.plan?"plan":""}" onclick="pick('${n.id}')"><rect class="b" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="9" stroke="${k[1]}"${n.plan?' style="fill:rgba(202,138,4,.12)"':""}/>
+  <rect x="${n.x}" y="${n.y}" width="6" height="${n.h}" rx="3" fill="${k[1]}"/>
+  <text class="t" x="${n.x+14}" y="${n.y+(n.s?22:n.h/2+4)}">${esc(n.t)}</text>${n.s?`<text class="s" x="${n.x+14}" y="${n.y+40}">${esc(n.s)}</text>`:""}
+  ${n.new?`<rect class="nw" x="${n.x+n.w-34}" y="${n.y-7}" width="30" height="14" rx="7"/><text class="nwt" x="${n.x+n.w-19}" y="${n.y+3.5}" text-anchor="middle">NEW</text>`:""}</g>`});
+ $("viz").innerHTML=s+"</svg>"+`<div class="lg">${Object.entries(KIND).filter(([k])=>nodes.some(n=>n.kind===k)).map(([k,v])=>`<span><i style="background:${v[1]}"></i>${v[0]}</span>`).join("")}</div>`;
+ document.querySelectorAll("#viz .node").forEach((g,i)=>{const n=nodes[i];[".t",".s"].forEach(q=>{const el=g.querySelector(q);if(!el)return;const lim=n.w-20;if(el.getBBox().width>lim){el.setAttribute("textLength",lim);el.setAttribute("lengthAdjust","spacingAndGlyphs")}})});
+ panel()}
+function pick(id){sel=sel===id?null:id;draw()}
+function panel(){
+ const [nodes,edges]=cfg(),byId=Object.fromEntries(nodes.map(n=>[n.id,n])),n=byId[sel];
+ if(!n){$("panel").innerHTML=`<h2>상자를 눌러 보세요</h2><ul><li>선택한 상자와 이어진 입력·출력만 강조됨</li><li>다시 누르면 해제</li><li>'신규·확장만 강조'로 이번 작업의 변경 범위를 확인</li></ul>${tab==="overview"?`<div class="k">구성</div><ul><li>사람 1 · 외부 소스 4 · 에이전트 5 · Skill·지침 4 · 도구 5 · 패키지·런타임 7 · 저장소 5 · 산출물 5</li></ul>`:""}`;return}
+ const k=KIND[n.kind],ins=edges.filter(e=>e[1]===n.id).map(e=>byId[e[0]]),outs=edges.filter(e=>e[0]===n.id).map(e=>byId[e[1]]);
+ const li=a=>a.length?a.map(x=>`<li>${esc(x.t)}</li>`).join(""):"<li>—</li>";
+ $("panel").innerHTML=`<h2>${esc(n.t)}</h2><span class="kind" style="background:${k[1]}">${k[0]}${n.new?" · 신규·확장":""}${n.plan?" · 예정":""}</span>
+ <ul>${n.det.map(d=>`<li>${esc(d)}</li>`).join("")}</ul><div class="k">입력 ←</div><ul>${li(ins)}</ul><div class="k">출력 →</div><ul>${li(outs)}</ul>`}
+function drawAgents(){
+ const tot=SUB.filter(r=>/^[\d,]+$/.test(r[3])).reduce((a,r)=>a+Number(r[3].replace(/,/g,"")),0);
+ $("viz").innerHTML=`<table class="tbl"><tr><th>묶음</th><th>담당</th><th>에이전트</th><th>보고 토큰</th><th>상태</th></tr>${SUB.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td class="n">${esc(r[3])}</td><td>${esc(r[4])}</td></tr>`).join("")}
+ <tr><th colspan="3">합계 (보고된 값)</th><th class="n">${tot.toLocaleString("ko-KR")}</th><th></th></tr></table>
+ <p class="note">① 한글본 7개는 공통 지침(BRIEF.md)을 받은 범용 에이전트였고, 같은 지침을 .claude/agents/mmr-dept-summarizer.md로 정의해 두어 다음 달부터 재사용. ② 정렬 6개도 mmr-dept-tracker로 정의. 각 에이전트는 파일을 직접 쓰고 보고만 반환하며, Claude Code 메인이 DB 적재 전에 건수·JSON 형식을 확인함.</p>`;
+ $("panel").innerHTML=`<h2>토큰이 큰 이유</h2><ul><li>원본 628쪽(추출 텍스트 약 210만 자)을 분과별로 직접 읽음</li><li>에이전트는 도구를 쓸 때마다 앞선 대화 전체를 다시 처리 → 도구 20~70회 호출 시 읽은 자료가 반복 계산됨</li><li>차트·표 이미지 쪽은 이미지로 판독</li><li>5개월을 동시에 보며 지표명을 맞추는 정렬 작업은 첫 일괄 적재에서만 필요</li></ul><div class="k">줄이는 방법</div><ul><li>에이전트 모델을 Sonnet으로 지정</li><li>월 1회분만 처리(10월부터)</li><li>스크립트로 표를 먼저 추출해 읽는 양 축소</li></ul>`}
+draw();
+</script></body></html>

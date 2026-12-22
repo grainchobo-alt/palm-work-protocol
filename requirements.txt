@@ -1,0 +1,10 @@
+# 업무 Protocol 파이썬 패키지 (.venv)
+# torch는 CPU판: pip install torch --index-url https://download.pytorch.org/whl/cpu
+openpyxl
+pypdf
+pymupdf
+python-docx
+numpy
+torch
+transformers
+huggingface_hub

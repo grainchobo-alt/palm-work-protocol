@@ -1,7 +1,9 @@
 """MMR(Monthly Management Report) 데이터베이스·검색·리스크 판정.
 
 사용법 (DB 기본 위치: <프로젝트>/data/mmr/mmr.db, --db로 변경 가능)
-  python mmr.py ingest <폴더> --month 2026-08            원본 텍스트 추출·등록 (부서명 = 파일명, --dept로 지정 가능)
+  python mmr.py ingest <폴더|파일> --month 2026-08 [--kind 원본|한글요약] [--dept ...]
+                                                         텍스트 추출·등록 (부서명 = 파일명을 depts.py로 표준화)
+  python mmr.py normalize                                 기존 등록 문서의 부서명을 표준 분과명으로 일괄 변경
   python mmr.py docs [--month 2026-08]                    등록 파일 목록
   python mmr.py search "시운전 지연" [--from 2026-01] [--to 2026-08] [--dept ...] [--limit 10]
   python mmr.py summary-add --month 2026-08 --dept 전사 --file 요약.md
@@ -20,6 +22,9 @@ import sys
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from depts import canonical  # noqa: E402
 
 PROJECT = Path(__file__).resolve().parents[4]
 DEFAULT_DB = PROJECT / "data" / "mmr" / "mmr.db"
@@ -50,6 +55,8 @@ def connect(db):
     Path(db).parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(db)
     con.executescript(SCHEMA)
+    if "kind" not in [r[1] for r in con.execute("PRAGMA table_info(documents)")]:  # v2: 원본/한글요약 구분
+        con.execute("ALTER TABLE documents ADD COLUMN kind TEXT DEFAULT '원본'")
     return con
 
 
@@ -142,7 +149,8 @@ EXTRACT = {".docx": ex_docx, ".pptx": ex_pptx, ".xlsx": ex_xlsx, ".xlsm": ex_xls
 # ---------------------------------------------------------------- 명령
 
 def cmd_ingest(con, a):
-    files = [p for p in sorted(Path(a.folder).rglob("*")) if p.suffix.lower() in EXTRACT]
+    src = Path(a.folder)
+    files = [src] if src.is_file() else [p for p in sorted(src.rglob("*")) if p.suffix.lower() in EXTRACT]
     added = skipped = failed = 0
     for p in files:
         sha = hashlib.sha1(p.read_bytes()).hexdigest()
@@ -155,22 +163,34 @@ def cmd_ingest(con, a):
             print(f"추출 실패: {p.name} — {e}")
             failed += 1
             continue
-        dept = a.dept or p.stem
-        cur = con.execute("INSERT INTO documents(month,dept,file,fmt,sha1) VALUES(?,?,?,?,?)",
-                          (a.month, dept, p.name, p.suffix.lower(), sha))
+        dept = a.dept or canonical(p.stem)
+        cur = con.execute("INSERT INTO documents(month,dept,file,fmt,sha1,kind) VALUES(?,?,?,?,?,?)",
+                          (a.month, dept, p.name, p.suffix.lower(), sha, a.kind))
         for loc, text in chunks:
             if text.strip():
                 c = con.execute("INSERT INTO chunks(doc_id,month,dept,loc,text) VALUES(?,?,?,?,?)",
                                 (cur.lastrowid, a.month, dept, loc, text))
                 con.execute("INSERT INTO chunks_fts(rowid,text) VALUES(?,?)", (c.lastrowid, text))
         added += 1
-        print(f"등록: {p.name} ({len(chunks)}청크)")
+        print(f"등록: {p.name} → {dept} / {a.kind} ({len(chunks)}청크)")
     con.commit()
     print(f"완료: 등록 {added}, 중복 생략 {skipped}, 실패 {failed}")
 
 
+def cmd_normalize(con, a):
+    n = 0
+    for did, dept, file in con.execute("SELECT id,dept,file FROM documents").fetchall():
+        new = canonical(Path(file).stem)
+        if new != dept:
+            con.execute("UPDATE documents SET dept=? WHERE id=?", (new, did))
+            con.execute("UPDATE chunks SET dept=? WHERE doc_id=?", (new, did))
+            n += 1
+    con.commit()
+    print(f"부서명 표준화: {n}건 변경")
+
+
 def cmd_docs(con, a):
-    q = "SELECT month,dept,file,fmt,(SELECT COUNT(*) FROM chunks WHERE doc_id=d.id) FROM documents d"
+    q = "SELECT month,dept,kind,file,fmt,(SELECT COUNT(*) FROM chunks WHERE doc_id=d.id) FROM documents d"
     rows = con.execute(q + (" WHERE month=?" if a.month else "") + " ORDER BY month,dept",
                        (a.month,) if a.month else ()).fetchall()
     for r in rows:
@@ -316,6 +336,8 @@ def main():
     ap.add_argument("--db", default=str(DEFAULT_DB))
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("ingest"); p.add_argument("folder"); p.add_argument("--month", required=True); p.add_argument("--dept")
+    p.add_argument("--kind", default="원본", choices=["원본", "한글요약"])
+    sub.add_parser("normalize")
     p = sub.add_parser("docs"); p.add_argument("--month")
     p = sub.add_parser("search"); p.add_argument("query"); p.add_argument("--from", dest="date_from")
     p.add_argument("--to", dest="date_to"); p.add_argument("--dept"); p.add_argument("--limit", type=int, default=10)
@@ -330,7 +352,7 @@ def main():
     if a.cmd != "ingest" and a.cmd and not re.match(r"^\d{4}-\d{2}$", getattr(a, "month", None) or "2000-01"):
         sys.exit("month 형식은 YYYY-MM")
     con = connect(a.db)
-    {"ingest": cmd_ingest, "docs": cmd_docs, "search": cmd_search, "summary-add": cmd_summary_add,
+    {"ingest": cmd_ingest, "normalize": cmd_normalize, "docs": cmd_docs, "search": cmd_search, "summary-add": cmd_summary_add,
      "summary-show": cmd_summary_show, "kpi-add": cmd_kpi_add, "kpi-show": cmd_kpi_show,
      "issue-add": cmd_issue_add, "risk": cmd_risk}[a.cmd](con, a)
 
